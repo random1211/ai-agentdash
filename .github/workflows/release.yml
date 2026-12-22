@@ -22,12 +22,12 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - run: cargo build --release --target ${{ matrix.target }}
-      - run: cp target/${{ matrix.target }}/release/agent-blackbox${{ matrix.ext }} agent-blackbox-${{ matrix.target }}${{ matrix.ext }}
+      - run: cp target/${{ matrix.target }}/release/ai-agentdash${{ matrix.ext }} ai-agentdash-${{ matrix.target }}${{ matrix.ext }}
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: agent-blackbox-${{ matrix.target }}${{ matrix.ext }}
+          path: ai-agentdash-${{ matrix.target }}${{ matrix.ext }}
 
   publish:
     needs: build
