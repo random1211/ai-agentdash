@@ -1,6 +1,6 @@
 [package]
-name = "agent-blackbox"
-version = "0.4.2"
+name = "ai-agentdash"
+version = "0.6.1"
 edition = "2021"
 rust-version = "1.82"
 description = "See everything your AI agent did, and what it broke."

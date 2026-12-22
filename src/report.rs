@@ -13,7 +13,7 @@ const TEMPLATE: &str = include_str!("../assets/report.html");
 const MAX_DIFF_LINES: usize = 200;
 
 pub fn run(project: &Path, session: Option<&str>) -> Result<()> {
-    let path = project.join(".blackbox/report.html");
+    let path = project.join(".agentdash/report.html");
     let records = match session {
         Some(id) => store::session(project, id)?,
         None => store::latest(project)?,

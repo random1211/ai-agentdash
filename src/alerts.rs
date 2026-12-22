@@ -17,10 +17,10 @@ pub enum Mode {
 }
 
 pub fn set(project: &Path, mode: Mode) -> Result<()> {
-    let marker = project.join(".blackbox/alerts");
+    let marker = project.join(".agentdash/alerts");
     match mode {
         Mode::On => {
-            fs::create_dir_all(project.join(".blackbox"))?;
+            fs::create_dir_all(project.join(".agentdash"))?;
             fs::write(marker, "")?;
             println!("Alerts are on, for critical flags and stuck loops. macOS and Linux only for now.");
         }
@@ -34,7 +34,7 @@ pub fn set(project: &Path, mode: Mode) -> Result<()> {
 
 /// Never blocks and never fails the hook, a missed alert is fine.
 pub fn check(root: &Path, record: &Value, log: &Path) {
-    if !root.join(".blackbox/alerts").exists() {
+    if !root.join(".agentdash/alerts").exists() {
         return;
     }
 
@@ -78,12 +78,12 @@ fn notify(title: &str, detail: &str) {
 
     let mut command = if cfg!(target_os = "macos") {
         let mut c = Command::new("osascript");
-        let script = format!("display notification \"{body}\" with title \"agent-blackbox: {title}\"");
+        let script = format!("display notification \"{body}\" with title \"ai-agentdash: {title}\"");
         c.args(["-e", script.as_str()]);
         c
     } else if cfg!(target_os = "linux") {
         let mut c = Command::new("notify-send");
-        let heading = format!("agent-blackbox: {title}");
+        let heading = format!("ai-agentdash: {title}");
         c.args([heading.as_str(), body.as_str()]);
         c
     } else {

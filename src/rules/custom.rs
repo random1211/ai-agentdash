@@ -8,7 +8,7 @@ use super::{changes, Flag, Severity};
 
 // flag titles are &'static str, so user titles go in the detail
 pub fn check(root: &Path, tool: &str, event: &Value) -> Vec<Flag> {
-    let Ok(file) = fs::read_to_string(root.join(".blackboxrules")) else {
+    let Ok(file) = fs::read_to_string(root.join(".agentdashrules")) else {
         return Vec::new();
     };
     let command = event["tool_input"]["command"].as_str().unwrap_or("");

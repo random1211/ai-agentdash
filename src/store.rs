@@ -8,10 +8,12 @@ use crate::{history, rules, score};
 
 /// Session logs, newest first.
 pub fn logs(project: &Path) -> Result<Vec<PathBuf>> {
-    let mut logs: Vec<PathBuf> = fs::read_dir(project.join(".blackbox"))
-        .context("nothing recorded here yet, run `agent-blackbox init` first")?
+    let mut logs: Vec<PathBuf> = fs::read_dir(project.join(".agentdash"))
+        .context("nothing recorded here yet, run `ai-agentdash init` first")?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        // the undo log lives here too, and is not a session
+        .filter(|path| path.file_name().is_some_and(|name| name != "actions.jsonl"))
         .collect();
 
     logs.sort_by_key(|path| fs::metadata(path).and_then(|m| m.modified()).ok());
@@ -58,4 +60,26 @@ pub fn print_all(project: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn the_undo_log_is_not_a_session() {
+        let root = std::env::temp_dir().join(format!("agentdash-store-{}", std::process::id()));
+        let dir = root.join(".agentdash");
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("abc.jsonl"), "{}\n").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(dir.join("actions.jsonl"), "{}\n").unwrap();
+
+        let found = logs(&root).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].ends_with("abc.jsonl"));
+        fs::remove_dir_all(root).unwrap();
+    }
 }

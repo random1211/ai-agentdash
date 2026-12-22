@@ -21,7 +21,7 @@ const PLUGIN: &str = r#"import { spawnSync } from "node:child_process";
 
 const BIN = __BIN__;
 
-export const AgentBlackbox = async ({ directory }) => ({
+export const AiAgentdash = async ({ directory }) => ({
   "tool.execute.before": async (input, output) => {
     input.callID && pending.set(input.callID, output.args);
   },
@@ -82,14 +82,14 @@ pub fn run(project: &Path, agent: Agent) -> Result<()> {
         let dir = project.join(".opencode/plugins");
         fs::create_dir_all(&dir)?;
         let plugin = PLUGIN.replace("__BIN__", &json!(exe).to_string());
-        fs::write(dir.join("agent-blackbox.js"), plugin)?;
+        fs::write(dir.join("ai-agentdash.js"), plugin)?;
     }
 
-    let logs = project.join(".blackbox");
+    let logs = project.join(".agentdash");
     fs::create_dir_all(&logs)?;
     fs::write(logs.join(".gitignore"), "*\n")?;
 
-    println!("Recording is on. Logs will show up in .blackbox/");
+    println!("Recording is on. Logs will show up in .agentdash/");
     match Shadow::create(project) {
         Ok(_) => println!("Snapshots are on, so you can rewind."),
         Err(err) => println!("Rewind is off: {err:#}"),
@@ -185,7 +185,8 @@ fn add_cursor(settings: &mut Value, command: &str) -> Result<()> {
 fn is_ours(hook: &Value) -> bool {
     hook["command"]
         .as_str()
-        .is_some_and(|c| c.contains("agent-blackbox") && c.ends_with(" record"))
+        // the old name too, so running init again replaces hooks from before the rename
+        .is_some_and(|c| (c.contains("ai-agentdash") || c.contains("agent-blackbox")) && c.ends_with(" record"))
 }
 
 // running init twice, or after moving the binary, shouldn't double-log
@@ -210,7 +211,7 @@ mod tests {
         });
 
         for _ in 0..2 {
-            add_nested(&mut settings, &["PostToolUse"], None, "/bin/agent-blackbox record").unwrap();
+            add_nested(&mut settings, &["PostToolUse"], None, "/bin/ai-agentdash record").unwrap();
         }
 
         let groups = settings["hooks"]["PostToolUse"].as_array().unwrap();

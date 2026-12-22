@@ -29,9 +29,11 @@ pub fn check(tool: &str, event: &Value, root: &Path) -> Vec<Flag> {
         flags.push(Flag::new(Severity::High, "Opened or changed .env", raw));
     }
 
-    if !path.starts_with(clean(root)) {
-        let (severity, title) = if tool == "Read" {
-            (Severity::Low, "Read outside the project")
+    if !path.starts_with(clean(root)) && !agents_own_notes(&path) {
+        let temporary = path.starts_with(std::env::temp_dir()) || path.starts_with("/tmp");
+        let (severity, title) = if tool == "Read" || temporary {
+            let title = if tool == "Read" { "Read outside the project" } else { "Wrote a temporary file" };
+            (Severity::Low, title)
         } else {
             (Severity::Medium, "Changed a file outside the project")
         };
@@ -39,6 +41,12 @@ pub fn check(tool: &str, event: &Value, root: &Path) -> Vec<Flag> {
     }
 
     flags
+}
+
+// plans, todos and history that Claude Code keeps for itself in your home folder
+fn agents_own_notes(path: &Path) -> bool {
+    let text = path.to_string_lossy().replace('\\', "/");
+    ["/.claude/plans/", "/.claude/todos/", "/.claude/projects/"].iter().any(|dir| text.contains(dir))
 }
 
 fn is_env_file(name: &str) -> bool {
@@ -74,6 +82,12 @@ mod tests {
             .iter()
             .map(|flag| flag.title)
             .collect()
+    }
+
+    #[test]
+    fn agent_notes_are_quiet_and_temp_files_are_minor() {
+        assert!(titles("Write", json!({ "file_path": "/home/me/.claude/plans/x.md" })).is_empty());
+        assert_eq!(titles("Write", json!({ "file_path": "/tmp/scratch.txt" })), ["Wrote a temporary file"]);
     }
 
     #[test]

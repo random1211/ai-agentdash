@@ -10,4 +10,6 @@ Good places to start:
 - Package installs through `uv` and `poetry`
 - Open database rules (Firebase, Supabase)
 
+Run `node scripts/rename.js new-name` to rename the project everywhere.
+
 Never paste real keys into issues, tests or logs.

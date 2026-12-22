@@ -18,11 +18,11 @@ async function main() {
 
   const ext = process.platform === 'win32' ? '.exe' : '';
   // not the npx cache, the hooks keep pointing at this file
-  const binary = path.join(os.homedir(), '.agent-blackbox', version, `agent-blackbox${ext}`);
+  const binary = path.join(os.homedir(), '.ai-agentdash', version, `ai-agentdash${ext}`);
 
   if (!fs.existsSync(binary)) {
     const repo = repository.url.replace(/^git\+|\.git$/g, '');
-    const res = await fetch(`${repo}/releases/download/v${version}/agent-blackbox-${target}${ext}`);
+    const res = await fetch(`${repo}/releases/download/v${version}/ai-agentdash-${target}${ext}`);
     if (!res.ok) throw new Error(`download failed with ${res.status}`);
 
     fs.mkdirSync(path.dirname(binary), { recursive: true });
@@ -35,6 +35,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`agent-blackbox: ${err.message}`);
+  console.error(`ai-agentdash: ${err.message}`);
   process.exit(1);
 });

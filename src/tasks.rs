@@ -48,7 +48,9 @@ pub fn build(records: &[Value]) -> Vec<Task<'_>> {
             "PostToolUse" | "PostToolUseFailure" => {
                 step_number += 1;
                 let idle = matches!((last_time, time), (Some(a), Some(b)) if b.saturating_sub(a) > IDLE_MS);
-                let split = tasks.last().is_none_or(|t| t.prompt.is_none() && idle);
+                // a check run afterwards belongs to the work it checks, however long ago that was
+                let late_check = record["independent"] == true;
+                let split = tasks.last().is_none_or(|t| t.prompt.is_none() && idle && !late_check);
                 if split {
                     tasks.push(Task {
                         number: tasks.len() + 1,
@@ -94,9 +96,7 @@ mod tests {
     #[test]
     fn long_pause_without_prompts_starts_a_new_part() {
         let step = |t: u64| json!({ "time": t, "event": { "hook_event_name": "PostToolUse" } });
-        let steps = [step(1), step(2), step(2 + 11 * 60 * 1000)];
-        let tasks = build(&steps);
-
+        let tasks = build(&[step(1), step(2), step(2 + 11 * 60 * 1000)]);
 
         assert_eq!(tasks.len(), 2);
     }

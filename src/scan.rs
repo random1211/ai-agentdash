@@ -48,7 +48,7 @@ pub fn run(project: &Path) -> Result<()> {
 
     let (_, records) = worst.context("no tool calls found in that history")?;
     println!("Opening the worst one.");
-    report::write(&records, &std::env::temp_dir().join("agent-blackbox-scan.html"), None, &[])
+    report::write(&records, &std::env::temp_dir().join("ai-agentdash-scan.html"), None, &[])
 }
 
 // tool results come back as user messages too, those aren't prompts

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use crate::shadow::Shadow;
 use crate::tasks::{self, short};
-use crate::{history, receipt, store};
+use crate::{actions, history, receipt, store};
 
 const SAME_FOLDER_MS: u64 = 5 * 60 * 1000;
 const OTHER_FOLDER_MS: u64 = 60 * 60 * 1000;
@@ -49,7 +49,7 @@ pub fn roots(project: &Path, also: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 // canonicalize() adds odd prefixes on Windows, which git doesn't like
-fn clean(path: &Path) -> PathBuf {
+pub fn clean(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
@@ -76,7 +76,10 @@ fn name_of(root: &Path) -> String {
 
 /// Files a tool call named itself, which is exact even when others work at the same time.
 fn tool_paths(root: &Path, record: &Value) -> Vec<String> {
-    let event = &record["event"];
+    event_paths(root, &record["event"])
+}
+
+pub fn event_paths(root: &Path, event: &Value) -> Vec<String> {
     if !matches!(event["tool_name"].as_str(), Some("Write" | "Edit" | "MultiEdit" | "NotebookEdit")) {
         return Vec::new();
     }
@@ -99,6 +102,10 @@ pub fn session_touches(root: &Path, log: &Path, shadow: Option<&Shadow>) -> (Vec
         let event = &record["event"];
         let time = record["time"].as_u64().unwrap_or(0);
         times.push(time);
+        // files written by our own test run are not the agent's work
+        if record["independent"] == true {
+            continue;
+        }
 
         let before = record["before"].as_str();
         let own = tool_paths(root, record);
@@ -315,7 +322,7 @@ pub fn combined(roots: &[PathBuf], pr: bool) -> Result<()> {
         }
     }
     if rows.is_empty() {
-        bail!("no tasks recorded yet, run `agent-blackbox init` and use an agent first");
+        bail!("no tasks recorded yet, run `ai-agentdash init` and use an agent first");
     }
 
     let touches = all_touches(roots);
@@ -347,7 +354,7 @@ pub fn combined(roots: &[PathBuf], pr: bool) -> Result<()> {
                 out.push_str(&format!("- {}\n", describe(collision)));
             }
         }
-        out.push_str("\n_Summarised from the agents' logs by agent-blackbox._\n");
+        out.push_str("\n_Summarised from the agents' logs by ai-agentdash._\n");
     } else {
         out.push_str(&format!("{:<11}{}\n", "Agents", agents.join(", ")));
         out.push_str(&format!("{:<11}{} total, {verified} verified\n", "Tasks", rows.len()));
@@ -415,7 +422,7 @@ pub fn rewind_agent(roots: &[PathBuf], agent: &str, yes: bool) -> Result<()> {
         }
     }
     if plans.is_empty() {
-        bail!("no recorded file changes by {agent}, check the name with `agent-blackbox team`");
+        bail!("no recorded file changes by {agent}, check the name with `ai-agentdash team`");
     }
 
     let mut total = 0;
@@ -441,13 +448,15 @@ pub fn rewind_agent(roots: &[PathBuf], agent: &str, yes: bool) -> Result<()> {
             }
             // saved first, so this can be undone too
             let now = shadow.snapshot()?;
+            let place = if roots.len() > 1 { format!(" (run it in {})", root.display()) } else { String::new() };
+            println!("Current state saved. To undo this: ai-agentdash rewind --to {now}{place}");
             for (path, before, _) in restore {
                 shadow.restore(before, path)?;
             }
             shadow.snapshot()?;
 
-            let place = if roots.len() > 1 { format!(" (run it in {})", root.display()) } else { String::new() };
-            println!("Done. To undo this: agent-blackbox rewind --to {now}{place}");
+            actions::log(root, "rewind-agent", agent, restore.len());
+            println!("Done.");
         }
     }
     Ok(())

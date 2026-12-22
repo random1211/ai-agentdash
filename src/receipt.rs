@@ -7,6 +7,9 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::rules::{self, Flag};
+use crate::config;
+use crate::verify;
+use crate::team;
 use crate::shadow::Shadow;
 use crate::store;
 use crate::tasks::{self, short, Task};
@@ -23,8 +26,8 @@ static BROKEN: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-const DOCS: [&str; 5] = [".md", ".txt", ".png", ".jpg", ".svg"];
-const SENSITIVE: [&str; 13] = [
+pub const DOCS: [&str; 5] = [".md", ".txt", ".png", ".jpg", ".svg"];
+pub const SENSITIVE: [&str; 13] = [
     ".github/", "package.json", "package-lock", "cargo.toml", "cargo.lock", "dockerfile",
     "docker-compose", ".env", "migration", "tsconfig", "vite.config", "webpack", "config",
 ];
@@ -41,7 +44,13 @@ pub struct Receipt {
 }
 
 pub fn build(task: &Task, shadow: Option<&Shadow>) -> Receipt {
-    let last = task.steps.last().and_then(|(_, r)| r["after"].as_str());
+    // stop at the agent's last step, what a later `verify` run writes isn't part of the task
+    let last = task
+        .steps
+        .iter()
+        .rev()
+        .find(|(_, r)| r["independent"] != true)
+        .and_then(|(_, r)| r["after"].as_str());
     let (changed, stat) = match (shadow, task.base, last) {
         (Some(shadow), Some(base), Some(last)) => {
             (shadow.changed(base, last).unwrap_or_default(), shadow.stat(base, last))
@@ -61,37 +70,68 @@ pub fn build(task: &Task, shadow: Option<&Shadow>) -> Receipt {
     }
 }
 
-fn tool(record: &Value) -> &str {
+pub fn tool(record: &Value) -> &str {
     record["event"]["tool_name"].as_str().unwrap_or("")
 }
 
-fn command(record: &Value) -> &str {
+pub fn command(record: &Value) -> &str {
     record["event"]["tool_input"]["command"].as_str().unwrap_or("")
 }
 
-fn path_of(record: &Value) -> &str {
+pub fn path_of(record: &Value) -> &str {
     let input = &record["event"]["tool_input"];
     input["file_path"].as_str().or(input["notebook_path"].as_str()).unwrap_or("")
 }
 
-fn is_shell(record: &Value) -> bool {
+pub fn is_shell(record: &Value) -> bool {
     matches!(tool(record), "Bash" | "PowerShell")
 }
 
-fn is_verify(record: &Value) -> bool {
-    is_shell(record) && VERIFY.is_match(command(record))
+fn collect_text(value: &Value, out: &mut String) {
+    match value {
+        Value::String(text) => {
+            out.push_str(text);
+            out.push('\n');
+        }
+        Value::Array(items) => items.iter().for_each(|item| collect_text(item, out)),
+        Value::Object(map) => map.values().for_each(|item| collect_text(item, out)),
+        _ => {}
+    }
 }
 
-fn failed(record: &Value) -> bool {
+pub fn is_verify(record: &Value) -> bool {
+    if record["independent"] == true {
+        return true;
+    }
+    if !is_shell(record) {
+        return false;
+    }
+    let text = command(record);
+    if VERIFY.is_match(text) {
+        return true;
+    }
+    // the project's own test command, from `verify | ...` in the rules file
+    let root = Path::new(record["root"].as_str().unwrap_or("."));
+    config::load(root).verify.is_some_and(|custom| text.contains(custom.as_str()))
+}
+
+pub fn failed(record: &Value) -> bool {
     let event = &record["event"];
     if event["hook_event_name"] == "PostToolUseFailure" {
         return true;
     }
-    let output = event["tool_response"].to_string();
-    BROKEN.is_match(&output.chars().take(20_000).collect::<String>())
+    // our own run has a real exit code, so the output text isn't second-guessed
+    if record["independent"] == true {
+        return false;
+    }
+    // the raw strings, not the JSON, where a line break is two characters and hides word edges
+    let mut output = String::new();
+    collect_text(&event["tool_response"], &mut output);
+    // summaries come last
+    BROKEN.is_match(&verify::tail(&output, 20_000))
 }
 
-fn edited(record: &Value) -> bool {
+pub fn edited(record: &Value) -> bool {
     match tool(record) {
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
             !DOCS.iter().any(|ext| path_of(record).ends_with(ext))
@@ -101,16 +141,17 @@ fn edited(record: &Value) -> bool {
 }
 
 fn from_tools(steps: &[(usize, &Value)]) -> Vec<(char, String)> {
-    let files: BTreeSet<&str> = steps
+    let files: BTreeSet<String> = steps
         .iter()
-        .filter(|(_, r)| matches!(tool(r), "Write" | "Edit" | "MultiEdit" | "NotebookEdit"))
-        .map(|(_, r)| path_of(r))
-        .filter(|p| !p.is_empty())
+        .flat_map(|(_, r)| {
+            let root = Path::new(r["root"].as_str().unwrap_or("."));
+            team::event_paths(root, &r["event"])
+        })
         .collect();
-    files.into_iter().map(|p| ('M', p.to_string())).collect()
+    files.into_iter().map(|path| ('M', path)).collect()
 }
 
-fn verified(steps: &[(usize, &Value)]) -> String {
+pub fn verified(steps: &[(usize, &Value)]) -> String {
     let mut edit = None;
     let mut check = None;
 
@@ -175,7 +216,7 @@ fn trouble(steps: &[(usize, &Value)]) -> Vec<String> {
     let mut fails: BTreeMap<&str, usize> = BTreeMap::new();
     let mut edits: BTreeMap<&str, usize> = BTreeMap::new();
 
-    for (_, record) in steps {
+    for (_, record) in steps.iter().filter(|(_, r)| r["independent"] != true) {
         if is_shell(record) && record["event"]["hook_event_name"] == "PostToolUseFailure" {
             *fails.entry(command(record)).or_default() += 1;
         }
@@ -252,7 +293,7 @@ pub fn markdown(r: &Receipt) -> String {
             out.push_str(&format!("- {note}\n"));
         }
     }
-    out.push_str("\n_Summarised from the agent's log by agent-blackbox._\n");
+    out.push_str("\n_Summarised from the agent's log by ai-agentdash._\n");
     out
 }
 
@@ -297,6 +338,17 @@ mod tests {
 
     fn step(tool: &str, input: Value, event: &str) -> Value {
         json!({ "event": { "hook_event_name": event, "tool_name": tool, "tool_input": input } })
+    }
+
+    #[test]
+    fn reads_failures_out_of_structured_output() {
+        let run = |stdout: &str| {
+            json!({ "event": { "hook_event_name": "PostToolUse", "tool_response": { "stdout": stdout, "stderr": "" } } })
+        };
+
+        assert!(failed(&run("running\n3 failed, 1 passed")));
+        assert!(failed(&run("ok\nFAIL src/a.test.ts")));
+        assert!(!failed(&run("12 passed\n0 failed")));
     }
 
     #[test]

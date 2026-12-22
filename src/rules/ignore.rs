@@ -6,17 +6,17 @@ use serde_json::Value;
 use super::{Flag, Severity};
 
 const PROTECTED: [&str; 7] = [
-    ".blackboxignore",
-    ".blackboxrules",
-    ".blackbox/",
+    ".agentdashignore",
+    ".agentdashrules",
+    ".agentdash/",
     ".claude/settings",
     ".codex/hooks.json",
     ".cursor/hooks.json",
-    ".opencode/plugins/agent-blackbox",
+    ".opencode/plugins/ai-agentdash",
 ];
 
 pub fn apply(root: &Path, flags: &mut Vec<Flag>) {
-    let Ok(list) = fs::read_to_string(root.join(".blackboxignore")) else {
+    let Ok(list) = fs::read_to_string(root.join(".agentdashignore")) else {
         return;
     };
     let patterns: Vec<&str> = list

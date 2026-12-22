@@ -9,7 +9,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::shadow::Shadow;
-use crate::{adapt, alerts, mask};
+use crate::{adapt, alerts, handoff, mask};
 
 static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:^|[;&|]\s*)(?:(?:bash|sh|zsh|source|python3?|node)\s+(?:-\S+\s+)*|\./)([\w./\-]+\.(?:sh|py|js))\b")
@@ -23,13 +23,24 @@ pub fn run() -> Result<()> {
 
     // only there to snapshot, so your own edits between sessions aren't blamed on step 1
     if matches!(event["hook_event_name"].as_str(), Some("SessionStart" | "sessionStart")) {
-        if let Some(shadow) = Shadow::open(&project_root(&event)) {
-            shadow.snapshot()?;
+        let root = project_root(&event);
+        if let Some(shadow) = Shadow::open(&root) {
+            let _ = shadow.snapshot();
+        }
+        // Claude Code adds whatever a SessionStart hook prints to the new session, and this also
+        // fires after /compact, which is when the facts are most likely to have been forgotten
+        if event.get("cursor_version").is_none() && root.join(".agentdash/handoff.auto").exists() {
+            if let Ok(text) = handoff::build(&root) {
+                let _ = fs::write(root.join(".agentdash/handoff.md"), &text);
+                print!("{text}");
+            }
         }
         return Ok(());
     }
 
     let agent = agent_of(&event).to_string();
+    // one hook call is one snapshot, even when a single patch is split into one event per file
+    let mut snapshot: Option<Option<(String, String)>> = None;
     for mut event in adapt::normalize(event) {
         event["agent"] = json!(agent);
         let root = project_root(&event);
@@ -38,9 +49,10 @@ pub fn run() -> Result<()> {
         if let Some(prompt) = prompt {
             event["prompt"] = json!(prompt);
         }
-        let snapshot = take_snapshot(&root, &event);
+        absolute_path(&root, &mut event);
+        let taken = snapshot.get_or_insert_with(|| take_snapshot(&root, &event)).clone();
         attach_script(&mut event);
-        let (saved, log) = save(&root, event, snapshot)?;
+        let (saved, log) = save(&root, event, taken)?;
         alerts::check(&root, &saved, &log);
     }
 
@@ -56,8 +68,8 @@ fn project_root(event: &Value) -> PathBuf {
 
     from_env
         .or_else(|| event["workspace_roots"][0].as_str().map(PathBuf::from))
-        // agents can start in a subfolder, `init` leaves .blackbox at the top
-        .or_else(|| cwd.ancestors().find(|d| d.join(".blackbox").is_dir()).map(Path::to_path_buf))
+        // agents can start in a subfolder, `init` leaves .agentdash at the top
+        .or_else(|| cwd.ancestors().find(|d| d.join(".agentdash").is_dir()).map(Path::to_path_buf))
         .unwrap_or(cwd)
 }
 
@@ -84,9 +96,20 @@ fn take_snapshot(root: &Path, event: &Value) -> Option<(String, String)> {
     match shadow.snapshot() {
         Ok(after) => Some((before, after)),
         Err(err) => {
-            eprintln!("agent-blackbox: no snapshot, {err:#}");
+            eprintln!("ai-agentdash: no snapshot, {err:#}");
             None
         }
+    }
+}
+
+// patch paths are relative to where the agent is standing, which may be a subfolder
+fn absolute_path(root: &Path, event: &mut Value) {
+    let (Some(file), Some(cwd)) = (event["tool_input"]["file_path"].as_str(), event["cwd"].as_str()) else {
+        return;
+    };
+    if Path::new(file).is_relative() && Path::new(cwd) != root {
+        let full = Path::new(cwd).join(file).display().to_string();
+        event["tool_input"]["file_path"] = json!(full);
     }
 }
 
@@ -128,7 +151,7 @@ fn save(root: &Path, mut event: Value, snapshot: Option<(String, String)>) -> Re
     }
     let line = format!("{record}\n");
 
-    let dir = root.join(".blackbox");
+    let dir = root.join(".agentdash");
     fs::create_dir_all(&dir)?;
     let ignore = dir.join(".gitignore");
     if !ignore.exists() {
@@ -147,14 +170,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resolves_patch_paths_against_the_agents_folder() {
+        let mut event = json!({ "cwd": "/p/web", "tool_input": { "file_path": "src/a.ts" } });
+        absolute_path(Path::new("/p"), &mut event);
+        assert!(event["tool_input"]["file_path"].as_str().unwrap().replace('\\', "/").ends_with("/p/web/src/a.ts"));
+
+        let mut at_root = json!({ "cwd": "/p", "tool_input": { "file_path": "src/a.ts" } });
+        absolute_path(Path::new("/p"), &mut at_root);
+        assert_eq!(at_root["tool_input"]["file_path"], "src/a.ts");
+    }
+
+    #[test]
     fn appends_one_line_per_event() {
-        let root = std::env::temp_dir().join(format!("blackbox-record-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("agentdash-record-{}", std::process::id()));
         let event = json!({ "session_id": "../abc-1", "tool_name": "Bash" });
 
         save(&root, event.clone(), None).unwrap();
         save(&root, event, None).unwrap();
 
-        let log = fs::read_to_string(root.join(".blackbox/abc-1.jsonl")).unwrap();
+        let log = fs::read_to_string(root.join(".agentdash/abc-1.jsonl")).unwrap();
         assert_eq!(log.lines().count(), 2);
         fs::remove_dir_all(root).unwrap();
     }

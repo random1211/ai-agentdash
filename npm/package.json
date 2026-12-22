@@ -1,11 +1,11 @@
 {
-  "name": "@random1211/agent-blackbox",
+  "name": "@random1211/ai-agentdash",
   "publishConfig": { "access": "public" },
-  "version": "0.4.2",
+  "version": "0.6.1",
   "description": "See everything your AI agent did, and what it broke.",
-  "bin": { "agent-blackbox": "bin.js" },
+  "bin": { "ai-agentdash": "bin.js" },
   "files": ["bin.js"],
   "engines": { "node": ">=18" },
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/random1211/agent-blackbox.git" }
+  "repository": { "type": "git", "url": "git+https://github.com/random1211/ai-agentdash.git" }
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-blackbox live</title>
+<title>ai-agentdash live</title>
 <style>
   :root { color-scheme: light dark; --line: #8884; --red: #d33; --green: #2a8a4a; --amber: #b7791f; }
   body { max-width: 980px; margin: 0 auto; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
@@ -22,7 +22,7 @@
 </style>
 </head>
 <body>
-<h1>agent-blackbox live</h1>
+<h1>ai-agentdash live</h1>
 <div class="meta">Updates every 2 seconds. Read only.</div>
 <div id="collisions"></div>
 <div id="warn" class="warn" hidden>More than one agent is active. They share your files, so a shell command may be filed under the wrong step.</div>
@@ -70,7 +70,7 @@
     for (const flag of lane.recent) {
       const row = el('div');
       row.append(el('span', flag.level, `${flag.level.toUpperCase()} `), document.createTextNode(`${flag.title} `));
-      row.append(el('code', '', `agent-blackbox diff ${flag.step}`));
+      row.append(el('code', '', `ai-agentdash diff ${flag.step}`));
       box.append(row);
     }
     return box;

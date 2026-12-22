@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-blackbox report</title>
+<title>ai-agentdash report</title>
 <style>
   :root { color-scheme: light dark; --line: #8884; --red: #d33; --green: #2a8a4a; }
   body { max-width: 860px; margin: 0 auto; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<h1>agent-blackbox</h1>
+<h1>ai-agentdash</h1>
 <div class="card">
   <strong id="grade"></strong>
   <div><div id="score"></div><div id="count" class="meta"></div></div>
@@ -106,7 +106,7 @@
       const copy = el('button', '', 'Copy undo');
       copy.onclick = async () => {
         const quoted = `"${path.replace(/["\\$`]/g, '\\$&')}"`;
-        const command = `agent-blackbox undo ${step.number} --file ${quoted}`;
+        const command = `ai-agentdash undo ${step.number} --file ${quoted}`;
         try {
           await navigator.clipboard.writeText(command);
           copy.textContent = 'Copied';
@@ -155,14 +155,14 @@
     ctx.fillRect(0, 0, 1200, 630);
     ctx.fillStyle = '#fff';
     ctx.font = '40px system-ui, sans-serif';
-    ctx.fillText('agent-blackbox', 70, 100);
+    ctx.fillText('ai-agentdash', 70, 100);
     ctx.fillText(`${score}/100, ${flagged} of ${steps.length} steps flagged`, 70, 550);
     ctx.fillStyle = score >= 80 ? '#3fbf6f' : '#ff5a5a';
     ctx.font = 'bold 300px system-ui, sans-serif';
     ctx.fillText(grade, 70, 420);
 
     const link = el('a');
-    link.download = 'agent-blackbox-score.png';
+    link.download = 'ai-agentdash-score.png';
     link.href = canvas.toDataURL();
     link.click();
   };

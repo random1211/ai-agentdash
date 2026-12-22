@@ -1,4 +1,4 @@
-//! A private git repo in .blackbox/ that snapshots the project. The real repo is never touched.
+//! A private git repo in .agentdash/ that snapshots the project. The real repo is never touched.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
-const EXCLUDE: &str = ".blackbox/\nnode_modules/\ntarget/\n.env\n.env.*\n!.env.example\n";
+// on top of the project's own .gitignore, which applies here too
+const EXCLUDE: &str = ".agentdash/\nnode_modules/\ntarget/\n.venv/\nvenv/\n__pycache__/\n*.pyc\n.next/\n.nuxt/\n.gradle/\n.pytest_cache/\n.mypy_cache/\n.DS_Store\ncoverage/\n.env\n.env.*\n!.env.example\n.claude/settings.local.json\n.codex/hooks.json\n.cursor/hooks.json\n.opencode/plugins/ai-agentdash.js\n";
 
 pub struct Shadow {
     project: PathBuf,
@@ -17,7 +18,7 @@ pub struct Shadow {
 
 impl Shadow {
     pub fn open(project: &Path) -> Option<Self> {
-        let dir = project.join(".blackbox/shadow.git");
+        let dir = project.join(".agentdash/shadow.git");
         dir.join("HEAD").exists().then(|| Self { project: project.to_path_buf(), dir })
     }
 
@@ -29,7 +30,7 @@ impl Shadow {
 
         let shadow = Self {
             project: project.to_path_buf(),
-            dir: project.join(".blackbox/shadow.git"),
+            dir: project.join(".agentdash/shadow.git"),
         };
         if !shadow.dir.join("HEAD").exists() {
             fs::create_dir_all(&shadow.dir)?;
@@ -37,6 +38,11 @@ impl Shadow {
         }
         fs::create_dir_all(shadow.dir.join("info"))?;
         fs::write(shadow.dir.join("info/exclude"), EXCLUDE)?;
+        // a snapshot repo from an older version may still be tracking these
+        shadow.git(&[
+            "rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch",
+            ".claude/settings.local.json", ".codex/hooks.json", ".cursor/hooks.json",
+        ])?;
         shadow.snapshot()?;
 
         Ok(shadow)
@@ -135,14 +141,21 @@ impl Shadow {
     }
 
     fn git(&self, args: &[&str]) -> Result<String> {
-        let output: Output = Command::new("git")
+        self.git_with(args, None)
+    }
+
+    fn git_with(&self, args: &[&str], index: Option<&Path>) -> Result<String> {
+        // your own git settings (hooks, a file watcher) have no business in this private repo
+        let no_hooks = format!("core.hooksPath={}", self.dir.join("no-hooks").display());
+        let mut command = Command::new("git");
+        command
             .arg("--git-dir")
             .arg(&self.dir)
             .arg("--work-tree")
             .arg(&self.project)
             .args([
-                "-c", "user.name=agent-blackbox",
-                "-c", "user.email=blackbox@localhost",
+                "-c", "user.name=ai-agentdash",
+                "-c", "user.email=agentdash@localhost",
                 "-c", "commit.gpgsign=false",
                 "-c", "core.autocrlf=false",
                 "-c", "core.safecrlf=false",
@@ -150,18 +163,55 @@ impl Shadow {
                 // noticeably quicker `add` on big projects
                 "-c", "core.untrackedCache=true",
                 "-c", "feature.manyFiles=true",
+                "-c", "core.fsmonitor=false",
+                "-c", "core.longpaths=true",
+                "-c", no_hooks.as_str(),
             ])
             .args(args)
             .current_dir(&self.project)
             .env_remove("GIT_INDEX_FILE")
-            .env_remove("GIT_OBJECT_DIRECTORY")
-            .output()
-            .context("couldn't run git, is it installed?")?;
+            .env_remove("GIT_OBJECT_DIRECTORY");
+        if let Some(index) = index {
+            command.env("GIT_INDEX_FILE", index);
+        }
 
+        let output: Output = command.output().context("couldn't run git, is it installed?")?;
         if !output.status.success() {
             bail!("git: {}", String::from_utf8_lossy(&output.stderr).trim());
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// Writes the project as it was at one snapshot into a new folder.
+    pub fn export(&self, commit: &str, dest: &Path) -> Result<()> {
+        fs::create_dir_all(dest)?;
+        // a throwaway index keeps the real snapshots untouched
+        let index = self.dir.join("export.index");
+        let _ = fs::remove_file(&index);
+
+        let prefix = format!("--prefix={}/", dest.display().to_string().replace('\\', "/").trim_end_matches('/'));
+        let result = self
+            .git_with(&["read-tree", commit], Some(&index))
+            .and_then(|_| self.git_with(&["checkout-index", "-a", "-f", prefix.as_str()], Some(&index)));
+        let _ = fs::remove_file(&index);
+        result.map(|_| ())
+    }
+
+    /// (path, lines added, lines removed) between two snapshots.
+    pub fn numstat(&self, from: &str, to: &str) -> Vec<(String, u32, u32)> {
+        let out = self
+            .git(&["diff", "--numstat", "--no-renames", "-z", from, to])
+            .unwrap_or_default();
+
+        out.split('\0')
+            .filter(|entry| !entry.is_empty())
+            .filter_map(|entry| {
+                let mut parts = entry.splitn(3, '\t');
+                let (added, removed, path) = (parts.next()?, parts.next()?, parts.next()?);
+                // binary files show "-" for both
+                Some((path.to_string(), added.parse().unwrap_or(0), removed.parse().unwrap_or(0)))
+            })
+            .collect()
     }
 }
 
@@ -171,7 +221,7 @@ mod tests {
 
     #[test]
     fn restores_edits_and_removes_new_files() {
-        let root = std::env::temp_dir().join(format!("blackbox-shadow-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("agentdash-shadow-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("a.txt"), "one").unwrap();
         fs::write(root.join(".env"), "KEY=1").unwrap();

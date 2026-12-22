@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use crate::{mask, report};
 
 pub fn run() -> Result<()> {
-    let path = std::env::temp_dir().join("agent-blackbox-demo.html");
+    let path = std::env::temp_dir().join("ai-agentdash-demo.html");
     report::write(&session(), &path, None, &[])
 }
 

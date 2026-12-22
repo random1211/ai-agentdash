@@ -4,6 +4,7 @@ mod custom;
 mod deps;
 mod files;
 mod ignore;
+mod protect;
 mod secrets;
 mod shell;
 mod tests;
@@ -38,6 +39,11 @@ impl Flag {
 pub fn check(record: &Value) -> Vec<Flag> {
     let event = &record["event"];
 
+    // a `verify` run is ours, not something the agent did
+    if record["independent"] == true {
+        return Vec::new();
+    }
+
     // PreToolUse also fires for calls that get denied, so only judge what ran
     let ran = matches!(
         event["hook_event_name"].as_str(),
@@ -58,6 +64,7 @@ pub fn check(record: &Value) -> Vec<Flag> {
     flags.extend(auth::check(tool, event));
     flags.extend(code::check(tool, event));
     flags.extend(custom::check(root, tool, event));
+    flags.extend(protect::check(root, tool, event));
     ignore::apply(root, &mut flags);
     // added after the ignore list, so it can't hide its own tampering
     flags.extend(ignore::tampering(tool, event));
